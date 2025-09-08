@@ -27,22 +27,75 @@
     .seg { display: inline-flex; gap: 6px; background: #0c0d10; border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
     .seg button { border: none; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 8px; }
     .seg button.active { background: var(--accent); color: #000; }
+    .toasts { position: fixed; top: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 9999; }
+    .toast { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: #0c0d10; color: var(--text); box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+    .toast.ok { border-color: var(--green); }
+    .toast.err { border-color: var(--red); }
   </style>
   <script>
-    async function post(url){
-      const r = await fetch(url, {method:'POST'});
-      if(!r.ok) alert('Request failed');
-      refresh();
+    function showToast(msg, ok=true){
+      const host = document.getElementById('toasts');
+      const el = document.createElement('div');
+      el.className = 'toast ' + (ok ? 'ok' : 'err');
+      el.textContent = msg;
+      host.appendChild(el);
+      setTimeout(()=>{ el.remove(); }, 3000);
     }
-    async function deploy(name){ await post('/deploy/'+name); }
-    async function rollback(){ await post('/rollback'); }
-    async function toggleAuto(cb){ await post('/auto/'+cb.checked); }
-    const latencyPoints = []; const srPoints = []; const maxPoints = 120;
+    async function deploy(btn, name){
+      // Optimistically toggle UI
+      const seg = btn.parentElement;
+      const prev = seg.querySelector('.active');
+      if(prev) prev.classList.remove('active');
+      btn.classList.add('active');
+      const prevText = document.getElementById('active-release').textContent;
+      document.getElementById('active-release').textContent = name;
+      btn.disabled = true;
+      try {
+        const r = await fetch('/deploy/'+name, {method:'POST'});
+        if(!r.ok){ throw new Error('HTTP '+r.status); }
+        showToast('Switched to '+name, true);
+      } catch (e){
+        // revert UI
+        btn.classList.remove('active');
+        if(prev) prev.classList.add('active');
+        document.getElementById('active-release').textContent = prevText;
+        showToast('Switch to '+name+' failed', false);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    async function rollback(){
+      try{
+        const r = await fetch('/rollback', {method:'POST'});
+        const data = await r.json().catch(()=>({}));
+        if(!r.ok){ throw new Error('HTTP '+r.status); }
+        if(data && data.active){
+          document.getElementById('active-release').textContent = data.active;
+          // update segmented buttons
+          document.querySelectorAll('.seg button').forEach(b=>{
+            b.classList.toggle('active', b.textContent.trim() === data.active);
+          });
+        }
+        showToast('Rolled back', true);
+      } catch(e){ showToast('Rollback failed', false); }
+    }
+    async function toggleAuto(cb){
+      const enabled = cb.checked;
+      try {
+        const r = await fetch('/auto/'+enabled, {method:'POST'});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        showToast('Auto-rollback '+(enabled?'enabled':'disabled'), true);
+      } catch(e){
+        cb.checked = !enabled;
+        showToast('Failed to toggle auto-rollback', false);
+      }
+    }
+    const latencyPoints = []; const srPoints = []; const maxPoints = 100;
     function pushPoint(arr, value){ arr.push({t: Date.now(), v: value}); if(arr.length > maxPoints) arr.shift(); }
     function drawSeries(ctx, points, color, pad, w, h, min, max){
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
       points.forEach((p,i)=>{
-        const x = (i/(points.length-1))*(w - pad*2) + pad;
+        const x = (i/(maxPoints-1))*(w - pad*2) + pad;
         const y = h - pad - ((p.v - min)/(max - min + 1e-6))*(h - pad*2);
         if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
       }); ctx.stroke();
@@ -57,7 +110,14 @@
         const y = h - pad - (i/ticks)*(h - pad*2);
         ctx.fillText(`${v.toFixed(0)}${yUnit||''}`, 6, y-2);
       }
-      ctx.fillText('calls', w - pad - 36, h - 4);
+      // X ticks 0..100
+      const xt = 4;
+      for(let i=0;i<=xt;i++){
+        const x = pad + (i/xt)*(w - pad*2);
+        const label = String((i/xt)*100);
+        ctx.fillText(label, x-8, h - 4);
+      }
+      ctx.fillText('calls (0-100)', w - pad - 84, h - 4);
     }
     function drawChart(canvasId, points, opts){
       const c = document.getElementById(canvasId); if(!c) return;
@@ -96,12 +156,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com">
 </head>
 <body>
+  <div id="toasts" class="toasts"></div>
   <h2>One-Click Ops Dashboard</h2>
   <div class="row">
     <div class="card">
       <div class="title">Target</div>
       <div><b>Service</b>: {{ target }}</div>
-      <div><b>Active Release</b>: <code>{{ active or 'none' }}</code></div>
+      <div><b>Active Release</b>: <code id="active-release">{{ active or 'none' }}</code></div>
       <div>
         <label style="display:flex;align-items:center;gap:8px;">
           <span>Auto-rollback</span>
@@ -123,7 +184,7 @@
       {% if releases %}
       <div class="seg">
         {% for r in releases %}
-        <button class="{% if r == active %}active{% endif %}" onclick="deploy('{{ r }}')">{{ r }}</button>
+        <button class="{% if r == active %}active{% endif %}" onclick="deploy(this,'{{ r }}')">{{ r }}</button>
         {% endfor %}
       </div>
       <div style="margin-top:8px;"><button onclick="rollback()">Rollback</button></div>
