@@ -94,7 +94,7 @@ async def index(request: Request):
     # Per-request delay based on current release
     delay_ms = int(np.random.randint(0, 240)) if release == "good" else int(np.random.randint(120, 800))
     # Occasionally emit synthetic 500s for bad release (after applying delay once)
-    if release == "bad" and (np.random.rand() < 0.15):
+    if release == "bad" and (np.random.rand() < 0.65):
         start = time.perf_counter()
         time.sleep(delay_ms / 1000.0)
         elapsed = time.perf_counter() - start

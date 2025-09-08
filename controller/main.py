@@ -17,8 +17,8 @@ from fastapi.templating import Jinja2Templates
 TARGET_SERVICE = os.getenv("TARGET_SERVICE", "http://nginx:8080")
 LOG_PATH = os.getenv("LOG_PATH", "/var/log/nginx/access.json.log")
 ROLLBACK_WINDOW_SECONDS = int(os.getenv("ROLLBACK_WINDOW_SECONDS", "120"))
-ERROR_RATE_THRESHOLD = float(os.getenv("ERROR_RATE_THRESHOLD", "0.1"))
-LATENCY_P95_THRESHOLD_MS = float(os.getenv("LATENCY_P95_THRESHOLD_MS", "400"))
+ERROR_RATE_THRESHOLD = float(os.getenv("ERROR_RATE_THRESHOLD", "0.05"))
+LATENCY_P95_THRESHOLD_MS = float(os.getenv("LATENCY_P95_THRESHOLD_MS", "300"))
 SENTIMENT_ERROR_THRESHOLD = float(os.getenv("SENTIMENT_ERROR_THRESHOLD", "0.3"))
 
 # Releases can be provided via env (comma-separated). Fallback to good,bad
@@ -111,10 +111,13 @@ def compute_metrics(window_seconds: int) -> Dict[str, Any]:
     latencies_all = [float(x.get("req_time", 0.0)) * 1000.0 for x in logs if "req_time" in x]
     # Only consider the last 100 calls for p95 latency
     latencies = latencies_all[-100:]
-    sentiments = [basic_sentiment_score(x) for x in logs]
+    # Limit error-rate and sentiment to last 100 events for responsiveness
+    statuses_100 = statuses[-100:] if statuses else []
+    recent_logs_100 = logs[-100:] if logs else []
+    sentiments = [basic_sentiment_score(x) for x in recent_logs_100]
 
-    errors = sum(1 for s in statuses if s >= 500)
-    total = len(statuses) if statuses else len(logs)
+    errors = sum(1 for s in statuses_100 if s >= 500)
+    total = len(statuses_100) if statuses_100 else len(recent_logs_100)
     success_rate = float(1 - (errors / max(total, 1)))
     latency_p95 = percentile(latencies, 95.0) if latencies else 0.0
     sentiment_error_rate = mean([1.0 if s > 0.5 else 0.0 for s in sentiments]) if sentiments else 0.0
