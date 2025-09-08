@@ -49,7 +49,7 @@ def read_file_text(path: Path) -> str:
         return ""
 
 
-def log_access(request: Request, status: int, req_time: float) -> None:
+def log_access(request: Request, status: int, req_time: float, msg: str = "") -> None:
     try:
         data: Dict[str, Any] = {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.gmtime()),
@@ -62,6 +62,7 @@ def log_access(request: Request, status: int, req_time: float) -> None:
             "ua": request.headers.get("user-agent", ""),
             "req_time": round(req_time, 3),
             "up_time": None,
+            "msg": msg,
         }
         with ACCESS_LOG.open("a", encoding="utf-8") as f:
             f.write(json.dumps(data) + "\n")
@@ -93,6 +94,16 @@ async def health():
 async def index(request: Request):
     state = get_active_state()
     delay_ms = int(state.get("delay_ms", 0))
+    # Inject synthetic 500s occasionally for bad release
+    if state.get("release") == "bad":
+        if np.random.rand() < 0.15:  # 15% chance
+            start = time.perf_counter()
+            if delay_ms > 0:
+                time.sleep(delay_ms / 1000.0)
+            elapsed = time.perf_counter() - start
+            # Manually log a 500
+            log_access(request, 500, elapsed, msg="synthetic error: bad release")
+            return JSONResponse({"error": "synthetic"}, status_code=500)
     if delay_ms > 0:
         time.sleep(delay_ms / 1000.0)
     return templates.TemplateResponse(

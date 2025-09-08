@@ -11,6 +11,13 @@
     .title { font-size: 20px; font-weight: 600; }
     code, pre { background: #fafafa; border: 1px solid #eee; padding: 8px; border-radius: 8px; }
     button { padding: 8px 12px; border: 1px solid #444; border-radius: 8px; cursor: pointer; background: #fff; }
+    .switch { position: relative; display: inline-block; width: 52px; height: 28px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .2s; border-radius: 28px; border: 1px solid #444; }
+    .slider:before { position: absolute; content: ""; height: 22px; width: 22px; left: 3px; bottom: 2px; background-color: white; transition: .2s; border-radius: 50%; }
+    input:checked + .slider { background-color: #4caf50; }
+    input:checked + .slider:before { transform: translateX(24px); }
+    canvas { width: 100%; max-width: 520px; height: 160px; border: 1px solid #eee; border-radius: 8px; }
     .ok { color: #0a7f2e; }
     .warn { color: #b58900; }
     .bad { color: #b00020; }
@@ -26,15 +33,44 @@
     async function deploy(name){ await post('/deploy/'+name); }
     async function rollback(){ await post('/rollback'); }
     async function toggleAuto(cb){ await post('/auto/'+cb.checked); }
+    let points = [];
+    let maxPoints = 120; // ~1 minute at 0.5s interval
+    function pushPoint(value){
+      points.push({t: Date.now(), v: value});
+      if(points.length > maxPoints) points.shift();
+    }
+    function draw(){
+      const c = document.getElementById('chart');
+      if(!c) return;
+      const ctx = c.getContext('2d');
+      const w = c.width = c.clientWidth; const h = c.height = c.clientHeight;
+      ctx.clearRect(0,0,w,h);
+      if(points.length < 2) return;
+      const vs = points.map(p=>p.v);
+      const min = Math.min(...vs, 0);
+      const max = Math.max(...vs, 1);
+      const pad = 10;
+      ctx.strokeStyle = '#999'; ctx.beginPath(); ctx.moveTo(0,h-pad); ctx.lineTo(w,h-pad); ctx.stroke();
+      ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.beginPath();
+      points.forEach((p,i)=>{
+        const x = (i/(points.length-1))* (w - pad*2) + pad;
+        const y = h - pad - ((p.v - min)/(max - min + 1e-6))*(h - pad*2);
+        if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.stroke();
+    }
     async function refresh(){
       const m = await fetch('/metrics').then(r=>r.json());
       document.getElementById('sr').innerText = (m.success_rate*100).toFixed(1)+'%';
       document.getElementById('lp95').innerText = m.latency_p95_ms.toFixed(0)+' ms';
       document.getElementById('sent').innerText = (m.sentiment_error_rate*100).toFixed(1)+'%';
+      pushPoint(m.latency_p95_ms);
+      draw();
       const logs = await fetch('/logs').then(r=>r.text());
-      document.getElementById('logs').innerText = logs;
+      const esc = logs.replace(/[&<>"']/g, s=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[s]));
+      document.getElementById('logs').innerHTML = esc;
     }
-    setInterval(refresh, 3000);
+    setInterval(refresh, 500);
     window.addEventListener('load', refresh);
   </script>
   <link rel="icon" href="data:,">
@@ -48,7 +84,13 @@
       <div><b>Service</b>: {{ target }}</div>
       <div><b>Active Release</b>: <code>{{ active or 'none' }}</code></div>
       <div>
-        <label><input type="checkbox" onchange="toggleAuto(this)" {% if auto %}checked{% endif %}> Auto-rollback</label>
+        <label style="display:flex;align-items:center;gap:8px;">
+          <span>Auto-rollback</span>
+          <label class="switch">
+            <input type="checkbox" onchange="toggleAuto(this)" {% if auto %}checked{% endif %}>
+            <span class="slider"></span>
+          </label>
+        </label>
       </div>
     </div>
     <div class="card">
@@ -82,6 +124,11 @@
   <div class="card" style="margin-top:16px; width:100%">
     <div class="title">Recent Logs</div>
     <pre id="logs" style="max-height: 320px; overflow:auto"></pre>
+  </div>
+
+  <div class="card" style="margin-top:16px; width:100%">
+    <div class="title">Latency P95 (ms)</div>
+    <canvas id="chart"></canvas>
   </div>
 
   <div style="margin-top: 12px;">

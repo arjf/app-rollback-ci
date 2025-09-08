@@ -55,7 +55,7 @@ def percentile(values: List[float], pct: float) -> float:
     return float(d0 + d1)
 
 def basic_sentiment_score(log_line: Dict[str, Any]) -> float:
-    message = f"{log_line.get('uri','')} {log_line.get('status','')}"
+    message = f"{log_line.get('uri','')} {log_line.get('status','')} {log_line.get('msg','')}"
     message = message.lower()
     negative_keywords = [
         "error",
@@ -108,7 +108,9 @@ def compute_metrics(window_seconds: int) -> Dict[str, Any]:
         }
 
     statuses = [int(x.get("status", 0)) for x in logs if "status" in x]
-    latencies = [float(x.get("req_time", 0.0)) * 1000.0 for x in logs if "req_time" in x]
+    latencies_all = [float(x.get("req_time", 0.0)) * 1000.0 for x in logs if "req_time" in x]
+    # Only consider the last 100 calls for p95 latency
+    latencies = latencies_all[-100:]
     sentiments = [basic_sentiment_score(x) for x in logs]
 
     errors = sum(1 for s in statuses if s >= 500)
