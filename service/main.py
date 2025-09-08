@@ -30,16 +30,13 @@ def get_active_state() -> Dict[str, Any]:
             return json.loads(ACTIVE_STATE.read_text())
         except Exception:
             pass
-    # default to good release with no delay
-    return {"release": "good", "delay_ms": 0}
+    # default to good release
+    return {"release": "good"}
 
 
 def set_active_state(name: str) -> None:
-    if name == "good":
-         delay = np.random.randint(0,240)
-    else:
-        delay = np.random.randint(120,800)
-    ACTIVE_STATE.write_text(json.dumps({"release": name, "delay_ms": delay}))
+    # only persist the chosen release; delay becomes per-request
+    ACTIVE_STATE.write_text(json.dumps({"release": name}))
 
 
 def read_file_text(path: Path) -> str:
@@ -93,25 +90,23 @@ async def health():
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     state = get_active_state()
-    delay_ms = int(state.get("delay_ms", 0))
-    # Inject synthetic 500s occasionally for bad release
-    if state.get("release") == "bad":
-        if np.random.rand() < 0.15:  # 15% chance
-            start = time.perf_counter()
-            if delay_ms > 0:
-                time.sleep(delay_ms / 1000.0)
-            elapsed = time.perf_counter() - start
-            if np.random.rand()>0.5:
-                # Manually log a 500
-                log_access(request, 500, elapsed, msg="synthetic error: bad release")
-                return JSONResponse({"error": "synthetic"}, status_code=500)
+    release = state.get("release", "good")
+    # Per-request delay based on current release
+    delay_ms = int(np.random.randint(0, 240)) if release == "good" else int(np.random.randint(120, 800))
+    # Occasionally emit synthetic 500s for bad release (after applying delay once)
+    if release == "bad" and (np.random.rand() < 0.15):
+        start = time.perf_counter()
+        time.sleep(delay_ms / 1000.0)
+        elapsed = time.perf_counter() - start
+        log_access(request, 500, elapsed, msg="synthetic error: bad release")
+        return JSONResponse({"error": "synthetic"}, status_code=500)
     if delay_ms > 0:
         time.sleep(delay_ms / 1000.0)
     return templates.TemplateResponse(
         "index.html",
         {
             "request": request,
-            "active": state.get("release", "unknown"),
+            "active": release,
             "delay_ms": delay_ms,
         },
     )
