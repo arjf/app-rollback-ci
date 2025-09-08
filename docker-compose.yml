@@ -1,0 +1,43 @@
+version: "3.9"
+services:
+  controller:
+    build:
+      context: ./controller
+    ports:
+      - "8080:8080"
+    environment:
+      - TARGET_SERVICE=http://service:80
+      - LOG_PATH=/var/log/service/access.json.log
+      - ROLLBACK_WINDOW_SECONDS=120
+      - ERROR_RATE_THRESHOLD=0.1
+      - LATENCY_P95_THRESHOLD_MS=400
+      - SENTIMENT_ERROR_THRESHOLD=0.3
+    volumes:
+      - service_logs:/var/log/service
+    depends_on:
+      - service
+
+  service:
+    build:
+      context: ./service
+    volumes:
+      - service_logs:/var/log/service
+    ports:
+      - "8081:80"
+
+  # Optional: uptime-kuma in the same stack for demo simplicity
+  kuma:
+    image: louislam/uptime-kuma:1
+    restart: always
+    depends_on:
+      - service
+    volumes:
+      - kuma-data:/app/data
+    ports:
+      - "3001:3001"
+
+volumes:
+  service_logs:
+  kuma-data:
+
+

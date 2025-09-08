@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Bad Release</title>
+  <style>body{font-family: system-ui, Arial; margin: 32px;} .bad{color:#b00020}</style>
+  <script>
+    // Simulate slow responses by loading a huge string
+    const start = Date.now();
+    let s = '';
+    for(let i=0;i<2_000_000;i++){ s += 'x'; }
+    console.log('loaded', Date.now()-start, 'ms');
+  </script>
+</head>
+<body>
+  <h1 class="bad">Bad Release</h1>
+  <p>Simulated slow content. Clients may timeout or log errors.</p>
+</body>
+</html>
+
+
