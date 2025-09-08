@@ -101,9 +101,10 @@ async def index(request: Request):
             if delay_ms > 0:
                 time.sleep(delay_ms / 1000.0)
             elapsed = time.perf_counter() - start
-            # Manually log a 500
-            log_access(request, 500, elapsed, msg="synthetic error: bad release")
-            return JSONResponse({"error": "synthetic"}, status_code=500)
+            if np.random.rand()>0.5:
+                # Manually log a 500
+                log_access(request, 500, elapsed, msg="synthetic error: bad release")
+                return JSONResponse({"error": "synthetic"}, status_code=500)
     if delay_ms > 0:
         time.sleep(delay_ms / 1000.0)
     return templates.TemplateResponse(
