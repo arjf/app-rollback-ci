@@ -132,6 +132,17 @@
     }
     function escapeHTML(s){ return s.replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch])); }
     async function refresh(){
+      // poll active release from controller
+      try {
+        const a = await fetch('/active').then(r=>r.json());
+        if(a && a.active){
+          const current = String(a.active);
+          document.getElementById('active-release').textContent = current;
+          document.querySelectorAll('.seg button').forEach(b=>{
+            b.classList.toggle('active', b.textContent.trim() === current);
+          });
+        }
+      } catch {}
       const m = await fetch('/metrics').then(r=>r.json());
       document.getElementById('sr').innerText = (m.success_rate*100).toFixed(1)+'%';
       document.getElementById('lp95').innerText = m.latency_p95_ms.toFixed(0)+' ms';

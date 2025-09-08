@@ -151,17 +151,15 @@ def activate_release(name: str) -> None:
 
 
 def get_active_release() -> Optional[str]:
-    # Best-effort: ask the service root page to render the active name
+    # Ask service state explicitly
     try:
         with httpx.Client(timeout=2.0) as client:
-            r = client.get(f"{TARGET_SERVICE}/")
+            r = client.get(f"{TARGET_SERVICE}/admin/state")
             if r.status_code == 200:
-                if 'Active Release' in r.text:
-                    # crude parse
-                    import re
-                    m = re.search(r"Active Release</b>: <code>(.*?)</code>", r.text)
-                    if m:
-                        return m.group(1)
+                data = r.json()
+                rel = data.get("release")
+                if isinstance(rel, str):
+                    return rel
     except Exception:
         pass
     return None
@@ -186,7 +184,8 @@ def monitor_loop():
         try:
             metrics = compute_metrics(ROLLBACK_WINDOW_SECONDS)
             unhealthy = False
-            if metrics["success_rate"] < (1.0 - ERROR_RATE_THRESHOLD):
+            # success_rate is 0..1; unhealthy if errors fraction > threshold
+            if (1.0 - metrics["success_rate"]) > ERROR_RATE_THRESHOLD:
                 unhealthy = True
             if metrics["latency_p95_ms"] > LATENCY_P95_THRESHOLD_MS:
                 unhealthy = True
@@ -194,22 +193,20 @@ def monitor_loop():
                 unhealthy = True
 
             active = get_active_release()
+            # Record known-good only when actually on 'good' and healthy
+            if active == "good" and health_check() and not unhealthy:
+                last_good_release = "good"
 
-            if health_check() and not unhealthy and active:
-                last_good_release = active
-
-            if auto_rollback_enabled and unhealthy:
-                candidates = [r for r in list_releases() if r != active]
-                # Prefer last_good_release if available
-                if last_good_release in candidates:
-                    target = last_good_release
-                elif candidates:
-                    target = candidates[-1]
-                else:
-                    target = None
-                if target:
+            # Only attempt rollback when current state is NOT 'good'
+            if auto_rollback_enabled and unhealthy and active and active != "good":
+                releases = list_releases()
+                # Prefer last known good, else 'good' if present
+                target = last_good_release if last_good_release else ("good" if "good" in releases else None)
+                if target and target != active:
                     try:
                         activate_release(target)
+                        # After switching, wait a short cooldown before next evaluation
+                        time.sleep(3)
                     except Exception:
                         pass
         except Exception:
@@ -260,10 +257,10 @@ async def deploy(name: str):
 @app.post("/rollback")
 async def rollback():
     active = get_active_release()
-    candidates = [r for r in list_releases() if r != active]
-    if not candidates:
+    # Prefer last known good, else explicit 'good'
+    target = last_good_release if last_good_release else ("good" if "good" in list_releases() else None)
+    if not target or target == active:
         raise HTTPException(400, "No rollback candidate")
-    target = candidates[-1]
     activate_release(target)
     return {"ok": True, "active": get_active_release()}
 
@@ -298,5 +295,10 @@ async def slow():
     # Simulate slow handler for latency spike testing
     time.sleep(1.2)
     return {"ok": True, "delay_ms": 1200}
+
+
+@app.get("/active")
+async def active_release():
+    return {"active": get_active_release()}
 
 

@@ -118,6 +118,12 @@ async def admin_release(name: str):
     return {"ok": True, "active": name}
 
 
+@app.get("/admin/state")
+async def admin_state():
+    state = get_active_state()
+    return {"release": state.get("release", "good")}
+
+
 @app.get("/500")
 async def five_hundred():
     return JSONResponse({"error": "simulated"}, status_code=500)
